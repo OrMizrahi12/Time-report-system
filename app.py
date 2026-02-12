@@ -36,18 +36,40 @@ def find_and_render_page(uploaded_file, search_term):
     return matches
 
 
+def clean_search_value(value):
+    """מנקה ערך חיפוש - מסיר .0 ממספרים, מסיר רווחים מיותרים."""
+    text = str(value).strip()
+    # אם הערך הוא מספר עשרוני שנגמר ב-.0, הסר את ה-.0
+    try:
+        num = float(text)
+        if num == int(num):
+            text = str(int(num))
+    except (ValueError, OverflowError):
+        pass
+    return text
+
+
 def find_pages_by_term(pdf_bytes, search_term):
     """מחפש דפים ב-PDF לפי מונח חיפוש (מקבל bytes ישירות)."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
 
     matches = []
-    search_term_reversed = search_term[::-1]
+    search_term_clean = clean_search_value(search_term)
+    search_term_reversed = search_term_clean[::-1]
+    # פיצול לחיפוש לפי מילים בודדות (למקרה שסדר המילים שונה)
+    words = search_term_clean.split()
 
     for page_num in range(len(doc)):
         page = doc.load_page(page_num)
         text = page.get_text()
 
-        if search_term in text or search_term_reversed in text:
+        # חיפוש: מחרוזת מלאה, מחרוזת הפוכה, או כל המילים מופיעות בדף
+        full_match = search_term_clean in text or search_term_reversed in text
+        words_match = len(words) > 1 and all(
+            (w in text or w[::-1] in text) for w in words
+        )
+
+        if full_match or words_match:
             pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
             img_data = pix.tobytes("png")
             image = Image.open(io.BytesIO(img_data))
@@ -288,9 +310,9 @@ def tab_bulk_send(uploaded_pdf, smtp_server, smtp_port, sender_email, sender_pas
 
         total = len(df)
         for idx, row in df.iterrows():
-            employee_name = str(row[name_col]).strip()
+            employee_name = clean_search_value(row[name_col])
             employee_email = str(row[email_col]).strip()
-            search_value = str(row[search_col]).strip()
+            search_value = clean_search_value(row[search_col])
 
             # דילוג על שורות ריקות
             if not employee_name or employee_name == "nan" or not employee_email or employee_email == "nan":
